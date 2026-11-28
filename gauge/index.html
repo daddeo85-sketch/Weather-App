@@ -85,7 +85,7 @@ button{cursor:pointer}
 .nav{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding-bottom:env(safe-area-inset-bottom,0px)}
 .nav button{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 4px;font-weight:600;letter-spacing:.04em}
 /* glass panels over the pedal photo */
-.tripbox,.nav button{background:rgba(12,22,38,.72);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.tripbox,.nav button{background:rgba(12,22,38,.88)}
 .nav button:active{background:#16253c}
 
 .demo{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 82px);
@@ -252,7 +252,8 @@ button{cursor:pointer}
         <path id="lightG" d="M62 0 l-14 -8 v16z" fill="#1d6b3f"/>
       </g>
       <!-- needle -->
-      <g id="needle" filter="url(#shadow)">
+      <g id="needle">
+        <path d="M200 203 L195.6 211 L198.6 69 L201.4 69 L204.4 211 Z" fill="#000" opacity=".45"/>
         <path d="M200 200 L196.2 208 L199 66 L201 66 L203.8 208 Z" fill="url(#needleG)"/>
         <path d="M197.6 200 L198.6 228 L201.4 228 L202.4 200 Z" fill="#c2410c"/>
       </g>
@@ -437,7 +438,7 @@ const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag)
 const MAX = 90, SWEEP = 270, START = -135;
 const ang = v => START + (Math.max(0, Math.min(MAX + 4, v)) / MAX) * SWEEP;
 const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
-const APP_VERSION = '16';
+const APP_VERSION = '17';
 const money = n => '$' + n.toFixed(2);
 const DIRS = ['N','NE','E','SE','S','SW','W','NW'];
 const dirOf = h => DIRS[Math.round(((h % 360) + 360) % 360 / 45) % 8];
@@ -500,7 +501,12 @@ function shakeAmp(m){
   if (m < 80) return 1.2 + (m - 70) * 0.14;      // 1.2 -> 2.6
   return Math.min(4.2, 2.6 + (m - 80) * 0.16);   // 2.6 -> 4.2
 }
+// the loop sleeps when the needle is still, and draws at most 30 times a second, so the phone stays cool
+let rafOn = false, lastDraw = 0;
+function kick(){ if (rafOn) return; rafOn = true; t0 = performance.now(); lastDraw = 0; requestAnimationFrame(frame); }
 function frame(now){
+  if (now - lastDraw < 32){ requestAnimationFrame(frame); return; }
+  lastDraw = now;
   const dt = Math.min(0.1, (now - t0) / 1000); t0 = now;
   // ease displayed speed toward target
   live.mph += (live.target - live.mph) * Math.min(1, dt * 3.2);
@@ -511,11 +517,13 @@ function frame(now){
     const s = now / 1000;
     a += amp * (0.55*Math.sin(s*31) + 0.3*Math.sin(s*47.3 + 1.7) + 0.15*Math.sin(s*83.1 + .4)) + amp * 0.25 * (Math.random() - .5);
   }
+  if (Math.abs(a - needleAngle) > 0.01 || amp) $('needle').setAttribute('transform', `rotate(${a.toFixed(2)} 200 200)`);
   needleAngle = a;
-  $('needle').setAttribute('transform', `rotate(${a.toFixed(2)} 200 200)`);
-  requestAnimationFrame(frame);
+  if (amp || live.mph !== live.target){ requestAnimationFrame(frame); return; }
+  rafOn = false;
 }
-requestAnimationFrame(frame);
+{ let _t = live.target; Object.defineProperty(live, 'target', { get: () => _t, set: v => { _t = v; kick(); } }); }
+kick();
 
 function paintStatus(){
   const lim = currentLimit();
@@ -738,7 +746,11 @@ function onOrient(e){
   else if (e.absolute && e.alpha != null) h = 360 - e.alpha;
   if (h == null) return;
   const so = (screen.orientation && screen.orientation.angle) || 0;
-  live.devHeading = (h + so + 360) % 360;
+  const nh = (h + so + 360) % 360;
+  const now = performance.now();
+  const d = live.devHeading == null ? 999 : Math.abs(((nh - live.devHeading + 540) % 360) - 180);
+  if (d < 1 || now - (onOrient.at || 0) < 100) return;
+  onOrient.at = now; live.devHeading = nh;
   paintCompass();
 }
 function startCompass(){
