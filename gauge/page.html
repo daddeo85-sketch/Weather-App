@@ -438,7 +438,7 @@ const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag)
 const MAX = 90, SWEEP = 270, START = -135;
 const ang = v => START + (Math.max(0, Math.min(MAX + 4, v)) / MAX) * SWEEP;
 const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
-const APP_VERSION = '17';
+const APP_VERSION = '18';
 const money = n => '$' + n.toFixed(2);
 const DIRS = ['N','NE','E','SE','S','SW','W','NW'];
 const dirOf = h => DIRS[Math.round(((h % 360) + 360) % 360 / 45) % 8];
@@ -795,7 +795,7 @@ function startVideo(){
     vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', ''); vid.setAttribute('muted', '');
     vid.muted = true; vid.loop = true; vid.preload = 'auto'; vid.disablePictureInPicture = true;
     vid.setAttribute('aria-hidden', 'true');
-    vid.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-2';
+    vid.style.cssText = 'position:fixed;left:0;top:0;width:4px;height:4px;opacity:1;background:#000;pointer-events:none;z-index:9999';
     vid.src = 'awake.mp4';
     vid.addEventListener('playing', () => { vidOn = true; paintWake(); });
     vid.addEventListener('pause', () => { vidOn = false; paintWake(); });
@@ -804,9 +804,19 @@ function startVideo(){
   const p = vid.play(); if (p && p.catch) p.catch(() => { vidOn = false; paintWake(); });
 }
 function stopVideo(){ if (vid){ vid.pause(); } vidOn = false; }
+// watchdog: iPhone can quietly freeze the video without a pause event, so check it is really moving and restart it if not
+let vidLastT = -1;
+function checkAwake(){
+  if (!S.wake || document.visibilityState !== 'visible') return;
+  wake();
+  if (!vid) return;
+  const t = vid.currentTime;
+  if (vid.paused || vid.ended || t === vidLastT){ if (!vid.paused) { try { vid.currentTime = 0; } catch(e){} } vidOn = false; paintWake(); startVideo(); }
+  vidLastT = t;
+}
 function keepOn(){ if (!S.wake) return; wake(); startVideo(); }
 ['pointerdown', 'touchend', 'click'].forEach(ev => document.addEventListener(ev, keepOn, { passive: true, capture: true }));
-setInterval(() => { if (S.wake && document.visibilityState === 'visible'){ wake(); if (vid && vid.paused) startVideo(); } }, 15000);
+setInterval(checkAwake, 5000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ wake(); if (vid) startVideo(); } else save(); paintWake(); });
 window.addEventListener('pagehide', save);
 
