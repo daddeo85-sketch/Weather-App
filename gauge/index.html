@@ -91,6 +91,8 @@ button{cursor:pointer}
 .demo{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 82px);
   background:var(--warn);color:#1b1500;border-radius:999px;padding:6px 8px 6px 14px;font-size:13px;font-weight:600;
   display:flex;gap:10px;align-items:center;z-index:30;white-space:nowrap}
+.wakegate{position:fixed;inset:0;z-index:60;border:0;margin:0;padding:0;background:rgba(0,0,0,.72);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font:inherit;-webkit-tap-highlight-color:transparent}
+.wakegate b{font-size:34px;letter-spacing:.02em}.wakegate span{font-size:18px;opacity:.85}
 .wakehint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 74px);z-index:31;
   background:var(--mint);color:#06211a;border:0;border-radius:999px;padding:10px 18px;font-size:15px;font-weight:700;white-space:nowrap;box-shadow:0 4px 18px rgba(0,0,0,.5)}
 .demo button{background:#1b1500;color:var(--warn);border:0;border-radius:999px;padding:4px 10px;font-size:12px}
@@ -301,6 +303,7 @@ button{cursor:pointer}
 </div>
 
 <button type="button" class="wakehint" id="wakeHint" hidden>Tap to keep the screen on</button>
+<button type="button" class="wakegate" id="wakeGate" hidden><b>Tap anywhere</b><span>to keep the screen on</span></button>
 <div class="demo" id="demoBar" hidden><span>Demo drive, miles not saved</span><button type="button" id="demoStop">Stop</button></div>
 
 <div class="scrim" id="scrim" hidden></div>
@@ -396,6 +399,7 @@ button{cursor:pointer}
     <div class="switch"><label for="wake">Keep screen on while open</label><input type="checkbox" id="wake" checked></div>
     <div class="switch"><span>Try it without driving</span><button type="button" class="btn" id="demoBtn">Demo drive</button></div>
     <p class="note">Dial turns bright green at 5 or more under the limit, green near the limit, yellow up to 10 over, red past 10 over. The needle starts shaking at 60.</p>
+    <p class="note" id="wakeStat"></p>
     <p class="note" id="appVer"></p>
   </div>
 </section>
@@ -438,7 +442,7 @@ const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag)
 const MAX = 90, SWEEP = 270, START = -135;
 const ang = v => START + (Math.max(0, Math.min(MAX + 4, v)) / MAX) * SWEEP;
 const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
-const APP_VERSION = '19';
+const APP_VERSION = '20';
 const money = n => '$' + n.toFixed(2);
 const DIRS = ['N','NE','E','SE','S','SW','W','NW'];
 const dirOf = h => DIRS[Math.round(((h % 360) + 360) % 360 / 45) % 8];
@@ -780,7 +784,15 @@ const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform 
 // awake.mp4's sound track is silent, and the 'ambient' audio session lets his music keep playing.
 const vidLive = () => !!(vid && vidOn && !vid.paused && !vid.muted);
 const awake = () => vidLive() || (lockOn() && !isIOS);
-function paintWake(){ const b = $('wakeHint'); if (b) b.hidden = !S.wake || awake() || document.visibilityState !== 'visible'; }
+function paintWake(){
+  const vis = document.visibilityState === 'visible';
+  const b = $('wakeHint'); if (b) b.hidden = !S.wake || awake() || !vis || !$('wakeGate').hidden;
+  const st = $('wakeStat');
+  if (st) st.textContent = !S.wake ? 'Keep screen on: off' : 'Keep screen on: ' + (awake() ? 'working' : 'needs a tap') + ' (screen lock ' + (lockOn() ? 'on' : 'off') + ', video ' + (vidLive() ? 'playing' : 'stopped') + (navigator.audioSession ? '' : ', no music mixing on this iOS') + ')';
+}
+// big tap screen when the app opens or comes back, because iPhone only lets the keep-awake start from a tap
+function gate(){ const g = $('wakeGate'); if (!g) return; g.hidden = !S.wake || awake() || document.visibilityState !== 'visible'; paintWake(); }
+function ungate(){ const g = $('wakeGate'); if (g && !g.hidden){ g.hidden = true; paintWake(); } }
 async function wake(){
   if (!S.wake || document.visibilityState !== 'visible'){ paintWake(); return; }
   if ('wakeLock' in navigator && !lockOn()){
@@ -824,10 +836,12 @@ function checkAwake(){
   if (vid.paused || vid.ended || vidStuck >= 2){ vidOn = false; vidStuck = 0; paintWake(); startVideo(); }
   vidLastT = t;
 }
-function keepOn(){ if (!S.wake) return; wake(); startVideo(); }
+function keepOn(e){ if (!S.wake) return; wake(); startVideo(); if (e && e.type !== 'pointerdown') ungate(); }
 ['pointerdown', 'touchend', 'click'].forEach(ev => document.addEventListener(ev, keepOn, { passive: true, capture: true }));
 setInterval(checkAwake, 5000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ wake(); if (vid) startVideo(); } else save(); paintWake(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible'){ wake(); if (vid) startVideo(); setTimeout(gate, 1200); } else save(); paintWake(); });
+$('wakeGate').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); keepOn(e); ungate(); });
+setTimeout(gate, 1200);
 window.addEventListener('pagehide', save);
 
 // ---------- no pinch zoom (it got stuck zoomed on the dial); double-tap zoom is off by touch-action ----------
@@ -1102,7 +1116,7 @@ function updateKeyStatus(){
   if (limitIsLive()){ ks.textContent = 'Key saved. TomTom says ' + live.limit + ' mph here.'; ks.className = 'note status-ok'; return; }
   ks.textContent = 'Key saved. The limit updates once GPS has a fix.'; ks.className = 'note';
 }
-function paintSettings(){
+function paintSettings(){ paintWake();
   $('srcTom').setAttribute('aria-pressed', S.source === 'tomtom');
   $('srcMan').setAttribute('aria-pressed', S.source !== 'tomtom');
   $('tomKey').value = tomKey ? '•'.repeat(12) : '';
@@ -1185,7 +1199,7 @@ if (location.hash.startsWith('#demo')){
 } else {
   startGps();
 }
-keepOn(); // muted video may start on its own; if not, the first tap starts it
+keepOn(); // iPhone needs a tap to start the keep-awake; the big tap screen asks for it
 $('appVer').textContent = 'Hammer Down version ' + APP_VERSION;
 if ('serviceWorker' in navigator && /github\.io$/.test(location.hostname)){
   // always look for a newer version when the app opens or comes back, and reload once onto it
